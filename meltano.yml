@@ -1,0 +1,70 @@
+version: 1
+send_anonymous_usage_stats: false
+project_id: tap-suger
+default_environment: dev
+venv:
+  backend: uv
+environments:
+- name: dev
+plugins:
+  extractors:
+  - name: tap-suger
+    namespace: tap_suger
+    label: Suger
+    docs: https://doc.suger.io/api/suger-api/
+    pip_url: -e .
+    description: Cloud-marketplace offers, entitlements and payments from Suger.
+    capabilities:
+    - state
+    - catalog
+    - discover
+    - about
+    - stream-maps
+    settings:
+    - name: client_id
+      kind: password
+      label: OAuth Client ID
+      description: Suger OAuth App client id (API keys are deprecated).
+      sensitive: true
+      required: true
+    - name: client_secret
+      kind: password
+      label: OAuth Client Secret
+      description: Suger OAuth App client secret.
+      sensitive: true
+      required: true
+    - name: organization_id
+      kind: string
+      label: Organization ID
+      description: Suger organization id requests are scoped to.
+      required: true
+    - name: api_url
+      kind: string
+      label: API URL
+      description: Base URL for the Suger API (also the OAuth token audience).
+      value: https://api.suger.cloud
+    - name: token_url
+      kind: string
+      label: OAuth Token URL
+      description: OAuth 2.0 client-credentials token endpoint.
+      value: https://apiv2.suger.cloud/oauth2/token
+    - name: start_date
+      kind: date_iso8601
+      label: Start Date
+      description: Earliest record datetime to sync.
+    settings_group_validation:
+    - [client_id, client_secret, organization_id]
+    config:
+      api_url: https://api.suger.cloud
+      token_url: https://apiv2.suger.cloud/oauth2/token
+    select:
+    - offers.*
+    - entitlements.*
+    - products.*
+    - buyers.*
+    - agreements.*
+    - invoices.*
+  loaders:
+  - name: target-jsonl
+    variant: andyh1203
+    pip_url: target-jsonl
