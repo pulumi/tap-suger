@@ -2,16 +2,20 @@
 
 Singer tap for [Suger](https://www.suger.io/), built with the [Meltano Singer SDK](https://sdk.meltano.com).
 
-It extracts cloud-marketplace **offers, entitlements, and payments** (AWS / Azure / GCP)
-from the Suger REST API so finance can track:
+It extracts cloud-marketplace data (AWS / Azure / GCP) from the Suger REST API so
+finance can track offers and payments:
 
-- **Offers** — did the customer accept an offer, and when? (status, accept/signature
-  date, SFDC opportunity).
-- **Entitlements** — for accepted offers: start/end dates, installment schedule,
-  invoiced amount, invoice date, collectable amount (net of partner fees), disbursed
-  amount, and disbursement date.
-- **Disbursements** — invoice & payment events (only if Suger exposes them separately
-  from entitlements).
+- **Offers** — did the customer accept an offer, and when? (`status`, timeline; the
+  SFDC opportunity is at `metaInfo.salesforceOpportunityId`).
+- **Entitlements** — for accepted offers: start/end dates plus the money, nested under
+  `info` (`invoicedAmount`, `collectableAmount`, `disbursedAmount`, `paymentInstallments`).
+- **Products** & **Buyers** — product catalog and customer dimensions to join against.
+- **Agreements** & **Invoices** — marketplace agreements and invoices (synced when the
+  endpoints are enabled for your org; skipped otherwise).
+
+Marketplace-specific detail is ingested as raw JSON in the `info` / `metaInfo` objects
+and is meant to be unnested downstream (e.g. in dbt / a data warehouse), keeping the tap
+faithful to the source.
 
 ## Capabilities
 
@@ -23,15 +27,19 @@ from the Suger REST API so finance can track:
 
 ## Streams
 
-| Stream | Endpoint (confirm vs. spec) | Replication key |
+| Stream | Endpoint | Replication |
 | --- | --- | --- |
-| `offers` | `/v1/organization/{organization_id}/offer` | `updated_at` |
-| `entitlements` | `/v1/organization/{organization_id}/entitlement` | `updated_at` |
-| `disbursements` | `/v1/organization/{organization_id}/billing` | `updated_at` |
+| `offers` | `/org/{organization_id}/offer` | incremental (`lastUpdateTime`) |
+| `entitlements` | `/org/{organization_id}/entitlement` | incremental (`lastUpdateTime`) |
+| `products` | `/org/{organization_id}/product` | full table |
+| `buyers` | `/org/{organization_id}/buyer` | full table |
+| `agreements` | `/org/{organization_id}/agreement` | full table |
+| `invoices` | `/org/{organization_id}/invoice` | full table |
 
-> ⚠️ The endpoint paths, response field names, and pagination scheme are **placeholders
-> derived from the public Suger docs** and must be confirmed against the authenticated
-> OpenAPI spec (see *Confirming the API surface* below) before a production sync.
+> `agreements` and `invoices` are optional: if the endpoint is not enabled for your org
+> (HTTP 404) the stream is skipped instead of failing the run. The `products`, `buyers`,
+> `agreements` and `invoices` streams declare a minimal schema on purpose — the SDK keeps
+> undeclared fields, so every field still flows through for downstream modelling.
 
 ## Settings
 
@@ -85,10 +93,10 @@ meltano install
 meltano run tap-suger target-jsonl
 ```
 
-## Confirming the API surface
+## Exploring the API
 
-The endpoint paths and field names in `tap_suger/streams.py` are placeholders. To pin
-them to the real API, capture the authenticated OpenAPI spec:
+To inspect a resource directly (e.g. when adding a new stream or checking field
+names against the live API):
 
 ```bash
 # 1. get a token
@@ -97,12 +105,12 @@ TOKEN=$(curl -s -X POST https://apiv2.suger.cloud/oauth2/token \
   -d client_id="$TAP_SUGER_CLIENT_ID" \
   -d client_secret="$TAP_SUGER_CLIENT_SECRET" \
   -d resource=https://api.suger.cloud | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
-# 2. call the API
-curl -H "Authorization: Bearer $TOKEN" https://api.suger.cloud/openapi.json
+# 2. call a resource (e.g. entitlements)
+curl -H "Authorization: Bearer $TOKEN" \
+  "https://api.suger.cloud/org/$TAP_SUGER_ORGANIZATION_ID/entitlement" | head -c 800
 ```
 
-or export it from the live Swagger at <https://apidoc.suger.io>, then reconcile each
-stream's `endpoint`, `records_jsonpath`, `replication_key`, and schema fields.
+The interactive API reference is at <https://apidoc.suger.io>.
 
 ## Developing
 
